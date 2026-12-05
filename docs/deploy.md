@@ -63,9 +63,11 @@ Variables (service → Variables → Raw editor):
 
 ```
 RABBITMQ_DEFAULT_USER=ph
-RABBITMQ_DEFAULT_PASS=<choose a long random password>
+RABBITMQ_DEFAULT_PASS=${{secret(24, "abcdefghijklmnopqrstuvwxyz0123456789")}}
 RAILWAY_RUN_UID=0
 ```
+
+Railway turns the `secret(...)` call into a random 24-character password when you save, so nobody has to type or copy it; the platform service below reads it by reference. Check that no variable name starts with a space (an easy slip in the raw editor): a name such as ` RABBITMQ_DEFAULT_PASS` is silently ignored, RabbitMQ then starts without the password and every client gets `invalid credentials`.
 
 Add a volume (right-click the service → Attach volume) mounted at `/var/lib/rabbitmq`, so queued messages survive a restart. (`RAILWAY_RUN_UID=0` lets RabbitMQ write to the volume.)
 
@@ -77,8 +79,8 @@ Variables (Raw editor; `${{...}}` are Railway references, type them exactly):
 ```
 DATABASE_BASE_URL=${{Postgres.DATABASE_URL}}
 REDIS_URL=${{Redis.REDIS_URL}}
-RABBIT_URL=amqp://ph:<the RabbitMQ password>@${{rabbitmq.RAILWAY_PRIVATE_DOMAIN}}:5672
-RABBIT_API_URL=http://ph:<the RabbitMQ password>@${{rabbitmq.RAILWAY_PRIVATE_DOMAIN}}:15672
+RABBIT_URL=amqp://ph:${{rabbitmq.RABBITMQ_DEFAULT_PASS}}@${{rabbitmq.RAILWAY_PRIVATE_DOMAIN}}:5672
+RABBIT_API_URL=http://ph:${{rabbitmq.RABBITMQ_DEFAULT_PASS}}@${{rabbitmq.RAILWAY_PRIVATE_DOMAIN}}:15672
 PUBLIC_BASE_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
 ADMIN_TOKEN=<long random string>
 AUTH_SECRET=<another long random string>
@@ -170,6 +172,7 @@ node --import tsx scenarios/runner.ts 13 --size 1000
 | Symptom | Fix |
 |---|---|
 | `processes` restarting in logs with `ECONNREFUSED` to rabbitmq | check `RABBIT_URL` password and that the service is named `rabbitmq` |
+| `PLAIN login refused: user 'ph' - invalid credentials` | the broker started without the password: in the rabbitmq console, `tr '\0' '\n' < /proc/1/environ \| cut -d= -f1` lists the variable names; fix a misspelt or space-prefixed `RABBITMQ_DEFAULT_PASS`, then change `RABBITMQ_NODENAME` (for example `ph5@localhost`) so the broker starts fresh and creates the user again |
 | `database not ready` repeating | check `DATABASE_BASE_URL=${{Postgres.DATABASE_URL}}` |
 | out of memory / container restarts | raise memory to 2-3 GB, or set `DEMO_SIZE=500` |
 | console shows `Login failed` | the Vercel rewrite host in `vercel.json` is wrong, or the platform is still starting |

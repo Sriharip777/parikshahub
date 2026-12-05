@@ -1,0 +1,299 @@
+openapi: 3.0.3
+info:
+  title: ParikshaHub
+  version: 1.0.0
+  description: |
+    Public, candidate, department and hub endpoints of ParikshaHub, plus the
+    operator (board) endpoints the scenario runner uses. Each service listens on
+    its own port locally (see README); paths below are per service.
+
+    Auth:
+    - candidateToken / staffToken: `Authorization: Bearer <token>` from `POST /auth/login` (portal).
+    - adminToken: `x-admin-token` header (internal automation) or a board staff token.
+    - hubToken: `x-hub-token` header for district scanning hubs.
+    - Gateway / vendor webhooks: HMAC-SHA256 of the raw body in `x-signature`.
+servers:
+  - url: http://localhost:3010
+    description: portal (candidates, public QR check, helpdesk)
+  - url: http://localhost:3001
+    description: application (applications, fees, objections)
+  - url: http://localhost:3004
+    description: scanning (hub uploads, attendance)
+  - url: http://localhost:3006
+    description: results (departments)
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+    adminToken: { type: apiKey, in: header, name: x-admin-token }
+    hubToken: { type: apiKey, in: header, name: x-hub-token }
+    signature: { type: apiKey, in: header, name: x-signature }
+  schemas:
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    Applicant:
+      type: object
+      required: [name, phone, dateOfBirth, districtPrefs]
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        dateOfBirth: { type: string, format: date }
+        districtPrefs: { type: array, items: { type: integer, minimum: 1, maximum: 30 }, minItems: 3, maxItems: 3 }
+        needsGroundFloor: { type: boolean }
+        needsScribe: { type: boolean, description: implies needsGroundFloor }
+        feeWaived: { type: boolean }
+    PaymentState:
+      type: object
+      properties:
+        orderId: { type: string, format: uuid }
+        status: { type: string, enum: [CREATED, PENDING, CONFIRMING, PAID, FAILED] }
+        feeStatus: { type: string, enum: [PAID, WAIVED] }
+    AdmitCardStatus:
+      type: object
+      properties:
+        status: { type: string, enum: [AWAITING_ALLOCATION, NOT_ALLOCATED, GENERATING, READY] }
+        message: { type: string }
+        cardId: { type: string, format: uuid }
+        version: { type: integer }
+        seat: { type: object, properties: { rollNo: { type: string }, centre: { type: string }, shift: { type: integer } } }
+        progress: { type: object, properties: { cardsReady: { type: integer }, seatsAllocated: { type: integer } } }
+    CardCheck:
+      type: object
+      description: Public QR check. Carries no name, photo or contact details.
+      properties:
+        valid: { type: boolean }
+        status: { type: string, enum: [VALID, INVALID, UNKNOWN] }
+        reason: { type: string, nullable: true, example: SEAT_CHANGED }
+        rollNo: { type: string }
+        centre: { type: string }
+        shift: { type: integer }
+        version: { type: integer }
+    ResultEntry:
+      type: object
+      properties:
+        revision: { type: integer }
+        reason: { type: string }
+        publishedAt: { type: string, format: date-time }
+        rollNo: { type: string }
+        shift: { type: integer }
+        raw: { type: number }
+        normalised: { type: number }
+        correct: { type: integer }
+        wrong: { type: integer }
+        rank: { type: integer }
+        selectedDepartment: { type: string, nullable: true }
+        explanation: { type: array, items: { type: string }, description: why marks changed vs the provisional key or the previous revision }
+        keyVersion: { type: integer }
+        normVersion: { type: integer }
+        sheetId: { type: string, format: uuid }
+    DepartmentNotification:
+      type: object
+      description: Body of the signed webhook POST to a department (see docs/events.md)
+      properties:
+        deliveryId: { type: string, format: uuid }
+        seq: { type: integer }
+        type: { type: string, enum: [selection.published, selection.revised] }
+        department: { type: string }
+        revision: { type: integer }
+        reason: { type: string }
+        publishAt: { type: string, format: date-time }
+        selected: { type: array, items: { type: object, properties: { rollNo: { type: string }, applicantId: { type: string }, rank: { type: integer }, normalised: { type: number } } } }
+        added: { type: array, items: { type: string } }
+        removed: { type: array, items: { type: string } }
+paths:
+  # ---------------- portal (3010) ----------------
+  /auth/login:
+    post:
+      summary: Log in (candidate with application id + date of birth, or staff with username/password)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [applicantId, dateOfBirth], properties: { applicantId: { type: string }, dateOfBirth: { type: string } } }
+                - { type: object, required: [username, password], properties: { username: { type: string }, password: { type: string } } }
+      responses:
+        '200': { description: token, content: { application/json: { schema: { type: object, properties: { token: { type: string }, role: { type: string } } } } } }
+        '401': { description: wrong credentials }
+  /me/admit-card:
+    get:
+      summary: Where my admit card is (works while generation is running)
+      security: [{ bearer: [] }]
+      responses:
+        '200': { description: status, content: { application/json: { schema: { $ref: '#/components/schemas/AdmitCardStatus' } } } }
+  /me/admit-card/pdf:
+    get:
+      summary: Download my current admit card
+      security: [{ bearer: [] }]
+      responses:
+        '200': { description: PDF, content: { application/pdf: {} } }
+        '404': { description: not ready yet }
+  /verify/card/{cardId}:
+    get:
+      summary: Public QR check of an admit card
+      parameters: [{ name: cardId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: card status, content: { application/json: { schema: { $ref: '#/components/schemas/CardCheck' } } } }
+        '404': { description: unknown card }
+  /me/result:
+    get:
+      summary: My result and every revision of it, once the announced minute has passed
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: current result and history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: { $ref: '#/components/schemas/ResultEntry' }
+                  revisions: { type: array, items: { $ref: '#/components/schemas/ResultEntry' } }
+        '404': { description: not published yet (same answer for everyone before the minute) }
+  /helpdesk/candidates/{id}:
+    get:
+      summary: Helpdesk view (admit card status, results and reasons; no photo, no answer sheet)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok }, '403': { description: not helpdesk/board } }
+
+  # ---------------- application (3001) ----------------
+  /applicants:
+    post:
+      summary: Apply (returns a candidate token)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Applicant' } } } }
+      responses: { '201': { description: created } }
+  /applicants/{id}:
+    get:
+      summary: My application (self, or board)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok }, '403': { description: not yours } }
+  /applicants/{id}/fee/pay:
+    post:
+      summary: Start (or resume) paying the Rs 500 exam fee. Safe to call repeatedly.
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: already paid or waived, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentState' } } } }
+        '202': { description: order open or being confirmed with the gateway, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentState' } } } }
+  /applicants/{id}/photo:
+    put:
+      summary: Replace my photo (my admit card is regenerated urgently)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { imageBase64: { type: string } } } } } }
+      responses: { '200': { description: new photo version } }
+  /applicants/{id}/objections:
+    post:
+      summary: Object to one question of the provisional key (Rs 100, refunded if upheld)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, required: [shift, questionNo], properties: { shift: { type: integer }, questionNo: { type: integer }, claim: { type: string } } } } } }
+      responses: { '202': { description: payment opened }, '409': { description: objection window closed } }
+    get:
+      summary: My objections and their payments/refunds
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok } }
+  /webhooks/gateway:
+    post:
+      summary: Payment gateway callback. Only triggers a status query; the body is not trusted.
+      security: [{ signature: [] }]
+      responses: { '200': { description: recorded }, '401': { description: bad signature } }
+
+  # ---------------- scanning (3004) ----------------
+  /hubs/{hubId}/batches/{batchId}:
+    put:
+      summary: Open (or reopen) an upload batch
+      security: [{ hubToken: [] }]
+      parameters:
+        - { name: hubId, in: path, required: true, schema: { type: string } }
+        - { name: batchId, in: path, required: true, schema: { type: string } }
+      requestBody: { content: { application/json: { schema: { type: object, properties: { expectedSheets: { type: integer } } } } } }
+      responses: { '200': { description: batch status (what is missing) } }
+    get:
+      summary: Batch status, to resume a broken upload
+      security: [{ hubToken: [] }]
+      parameters:
+        - { name: hubId, in: path, required: true, schema: { type: string } }
+        - { name: batchId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: status
+          content: { application/json: { schema: { type: object, properties: { expectedSheets: { type: integer }, received: { type: integer }, missing: { type: array, items: { type: integer } }, complete: { type: boolean } } } } }
+  /hubs/{hubId}/batches/{batchId}/sheets/{sheetNo}:
+    put:
+      summary: Upload one sheet image. Idempotent; the same image is stored and read once.
+      security: [{ hubToken: [] }]
+      parameters:
+        - { name: hubId, in: path, required: true, schema: { type: string } }
+        - { name: batchId, in: path, required: true, schema: { type: string } }
+        - { name: sheetNo, in: path, required: true, schema: { type: integer } }
+      requestBody: { content: { application/json: { schema: { type: object, required: [sha256, imageBase64], properties: { sha256: { type: string }, imageBase64: { type: string } } } } } }
+      responses:
+        '200': { description: 'outcome: stored | duplicate-image' }
+        '422': { description: checksum mismatch (damaged in transit, send again) }
+  /centres/{centreId}/attendance:
+    post:
+      summary: Attendance report; higher seq wins, so late and out-of-order reports are safe
+      security: [{ hubToken: [] }]
+      parameters: [{ name: centreId, in: path, required: true, schema: { type: integer } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shift: { type: integer }
+                seq: { type: integer }
+                recordedAt: { type: string, format: date-time }
+                entries: { type: array, items: { type: object, properties: { rollNo: { type: string }, present: { type: boolean } } } }
+      responses: { '200': { description: 'applied / stale / released / flagged counts' } }
+
+  # ---------------- results (3006): departments ----------------
+  /departments/{id}/selections:
+    get:
+      summary: Current selected candidates for my department (after the publication minute)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: selections }, '403': { description: another department }, '404': { description: nothing published yet } }
+  /departments/{id}/feed:
+    get:
+      summary: Every notification for my department after `after` (catch-up after downtime)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: after, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: notifications in seq order, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/DepartmentNotification' } } } } }
+
+  # ---------------- operator endpoints (selection) ----------------
+  /admin/seed:
+    post: { summary: '(application) deterministic demo applicants {count, seed, districts}', security: [{ adminToken: [] }], responses: { '200': { description: ok } } }
+  /admin/allocation/runs:
+    post: { summary: '(allocation) request FULL or INCREMENTAL allocation run', security: [{ adminToken: [] }], responses: { '202': { description: queued } } }
+  /admin/allocation/verify:
+    post: { summary: '(allocation) recompute the FULL run from its recorded inputs and compare hashes', security: [{ adminToken: [] }], responses: { '200': { description: ok } } }
+  /admin/centres/{id}/cancel:
+    post: { summary: '(allocation) cancel a centre; moves only its candidates', security: [{ adminToken: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '202': { description: queued } } }
+  /admin/admit-cards/release:
+    post: { summary: '(allocation) bulk-generate admit cards', security: [{ adminToken: [] }], responses: { '200': { description: queued } } }
+  /admin/keys:
+    post: { summary: '(scoring) publish an answer key version {shift, stage, answers, reasons}', security: [{ adminToken: [] }], responses: { '201': { description: ok } } }
+  /admin/scoring/runs:
+    post: { summary: '(scoring) final scoring + normalisation run; refused until every shift is complete and has a FINAL key', security: [{ adminToken: [] }], responses: { '202': { description: started }, '409': { description: not allowed yet } } }
+  /admin/shifts/{shift}/close:
+    post: { summary: '(scanning) close a shift; refused while sheets wait for people or attendance', security: [{ adminToken: [] }], parameters: [{ name: shift, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: closed }, '409': { description: blocked } } }
+  /admin/revisions:
+    post: { summary: '(results) create a numbered revision {normVersion?, reason, publishAt}', security: [{ adminToken: [] }], responses: { '201': { description: scheduled } } }
+  /admin/merit/{revision}/rebuild:
+    post: { summary: '(results) rebuild a merit list from history and compare with the published hash', security: [{ adminToken: [] }], parameters: [{ name: revision, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: ok } } }
+  /admin/readmodel/rebuild:
+    post: { summary: '(portal) drop the read model and replay producers'' event history', security: [{ adminToken: [] }], responses: { '200': { description: ok } } }
+  /admin/clock/advance:
+    post: { summary: '(any service) move the shared platform clock forward {ms}', security: [{ adminToken: [] }], responses: { '200': { description: new time } } }
+  /admin/chaos/crash:
+    post: { summary: '(any service) the named worker exits on its N-th next job {worker, afterJobs}', security: [{ adminToken: [] }], responses: { '200': { description: armed } } }
+  /internal/events:
+    get: { summary: '(any producer) published event history after a sequence number, for rebuilds', security: [{ adminToken: [] }], responses: { '200': { description: ok } } }

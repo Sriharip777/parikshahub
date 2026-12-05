@@ -2,7 +2,9 @@
 
 The platform that takes a state recruitment exam from application to final selection: fees, centre allocation, admit cards, answer-sheet scanning, scoring, answer-key objections, result publication and notifications. It is built so that last year's failures cannot repeat, under retries, crashes, duplicates and reordering.
 
-- **Live URL**: _to be added after deployment_ (how: [docs/deploy.md](docs/deploy.md): backend on Railway, console on Vercel)
+- **Live demo console**: https://parikshahub-eight.vercel.app (Vercel; payment scenario, candidate portal, board login)
+- **Live backend**: https://parikshahub-production.up.railway.app (Railway; all services, workers and simulators, seeded with the scenario run). Example: [`/portal/healthz`](https://parikshahub-production.up.railway.app/portal/healthz)
+- How it is deployed: [docs/deploy.md](docs/deploy.md)
 - **Walkthrough video**: _to be added_
 
 ## Run it (only Docker needed)

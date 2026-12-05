@@ -72,7 +72,7 @@ Railway turns the `secret(...)` call into a random 24-character password when yo
 Add a volume (right-click the service → Attach volume) mounted at `/var/lib/rabbitmq`, so queued messages survive a restart. (`RAILWAY_RUN_UID=0` lets RabbitMQ write to the volume.)
 
 ### 2.4 platform (this repository)
-**+ New → GitHub Repo** → pick your repository. Rename the service to **`platform`**. Railway reads [`railway.json`](../railway.json): it builds the `Dockerfile` and starts `node --import tsx deploy/platform.ts`, health check `/healthz`.
+**+ New → GitHub Repo** → pick your repository. Rename the service to **`platform`**. Railway reads [`railway.json`](../railway.json): it builds the `Dockerfile` (which compiles every process to JavaScript with `deploy/build.mjs`) and starts `node dist/deploy/platform.js`, health check `/healthz`. If you set a Custom Start Command in Settings, use the same command.
 
 Variables (Raw editor; `${{...}}` are Railway references, type them exactly):
 
@@ -155,7 +155,7 @@ Invoke-RestMethod -Headers @{Authorization="Bearer $t"} "$api/results/admin/revi
 The demo seeding already ran them once. To run one again, open the platform service's shell in Railway (or `railway ssh`) and run:
 
 ```
-node --import tsx scenarios/runner.ts 13 --size 1000
+node dist/scenarios/runner.js 13 --size 300
 ```
 
 (Inside the container the service URLs, Redis and RabbitMQ settings are already in the environment.)
@@ -176,4 +176,4 @@ node --import tsx scenarios/runner.ts 13 --size 1000
 | `database not ready` repeating | check `DATABASE_BASE_URL=${{Postgres.DATABASE_URL}}` |
 | out of memory / container restarts | raise memory to 2-3 GB, or set `DEMO_SIZE=500` |
 | console shows `Login failed` | the Vercel rewrite host in `vercel.json` is wrong, or the platform is still starting |
-| demo data missing | logs should show `demo seeding finished`; to rerun, delete the Redis key `ph:demo-seeded` and `ph:world` and redeploy |
+| demo data missing | logs should show `demo seeding finished`; to rerun, delete the Redis keys `ph:demo-seeded:v2` and `ph:world` and redeploy |

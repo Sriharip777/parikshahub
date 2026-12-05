@@ -5,6 +5,7 @@ The platform that takes a state recruitment exam from application to final selec
 - **Live demo console**: https://parikshahub-eight.vercel.app (Vercel; payment scenario, candidate portal, board login)
 - **Live backend**: https://parikshahub-production.up.railway.app (Railway; all services, workers and simulators, seeded with the scenario run). Example: [`/portal/healthz`](https://parikshahub-production.up.railway.app/portal/healthz)
 - How it is deployed: [docs/deploy.md](docs/deploy.md)
+- **Complete guide (PDF)**: [docs/ParikshaHub-Guide.pdf](docs/ParikshaHub-Guide.pdf): live URLs, logins, using the console and API, demo data, scenarios, deployment steps, local run, troubleshooting (source: [docs/guide.html](docs/guide.html))
 - **Walkthrough video**: _to be added_
 
 ## Run it (only Docker needed)

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ParikshaHub: complete guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  :root { --ink:#1b2430; --muted:#5b6675; --line:#d9dee5; --accent:#1f4e8c; --soft:#f3f6fa; --ok:#1d7a46; --warn:#9a5b00; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); font-size: 10.2pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 24pt; margin: 0 0 4px; color: var(--accent); }
+  h2 { font-size: 15pt; color: var(--accent); border-bottom: 2px solid var(--accent); padding-bottom: 3px; margin: 22px 0 10px; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14px 0 6px; page-break-after: avoid; }
+  p { margin: 5px 0 7px; }
+  a { color: var(--accent); text-decoration: none; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 9pt; background: var(--soft); padding: 0 3px; border-radius: 3px; }
+  pre { font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; background: #0f1b2b; color: #e6edf5; padding: 8px 10px; border-radius: 5px; white-space: pre-wrap; word-break: break-all; page-break-inside: avoid; margin: 6px 0 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; font-size: 9.2pt; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th { background: var(--accent); color: #fff; text-align: left; padding: 5px 7px; font-weight: 600; }
+  td { border-bottom: 1px solid var(--line); padding: 4px 7px; vertical-align: top; }
+  tr:nth-child(even) td { background: #fafbfd; }
+  ol, ul { margin: 4px 0 8px 18px; padding: 0; }
+  li { margin: 2px 0; }
+  .cover { border-left: 6px solid var(--accent); padding: 6px 0 6px 14px; margin-bottom: 14px; }
+  .sub { color: var(--muted); font-size: 11pt; }
+  .box { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 8px 0 12px; page-break-inside: avoid; }
+  .warn { background: #fff7e8; border-color: #f0d49a; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .toc { columns: 2; font-size: 9.8pt; margin: 6px 0 0 18px; }
+  .pb { page-break-before: always; }
+  .small { font-size: 8.8pt; color: var(--muted); }
+  .flow { font-family: Consolas, monospace; font-size: 8.8pt; background: var(--soft); padding: 8px 10px; border-radius: 5px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>ParikshaHub</h1>
+  <div class="sub">Complete guide: what it is, live URLs, how to use it, how it was deployed, how to run it locally</div>
+  <div class="small">Exam lifecycle platform (application → final selection). Version of 5 Dec 2026. Repository: <a href="https://github.com/Sriharip777/parikshahub">github.com/Sriharip777/parikshahub</a></div>
+</div>
+
+<h2>Contents</h2>
+<ol class="toc">
+  <li>Live URLs at a glance</li>
+  <li>What the system is</li>
+  <li>Logins and roles</li>
+  <li>Using the demo console</li>
+  <li>Candidate portal and QR check</li>
+  <li>Using the API (board token, admin token)</li>
+  <li>Demo data on the live system</li>
+  <li>The 18 scenarios</li>
+  <li>How it was deployed (step by step)</li>
+  <li>Problems met during deployment, and fixes</li>
+  <li>Operating the live deployment</li>
+  <li>Running everything locally</li>
+  <li>Troubleshooting</li>
+  <li>Other documents</li>
+</ol>
+
+<h2>1. Live URLs at a glance</h2>
+<table>
+  <tr><th style="width:28%">What</th><th>URL</th><th style="width:30%">Notes</th></tr>
+  <tr><td><b>Demo console</b> (Vercel)</td><td><a href="https://parikshahub-eight.vercel.app">https://parikshahub-eight.vercel.app</a></td><td>Board login, payment scenario, candidate portal</td></tr>
+  <tr><td><b>Backend</b> (Railway)</td><td><a href="https://parikshahub-production.up.railway.app">https://parikshahub-production.up.railway.app</a></td><td>All services, workers, simulators</td></tr>
+  <tr><td>Backend health</td><td><a href="https://parikshahub-production.up.railway.app/healthz">/healthz</a></td><td><code>{"ok":true,...}</code></td></tr>
+  <tr><td>Per-service health</td><td><code>/app/healthz</code>, <code>/allocation/healthz</code>, <code>/scanning/healthz</code>, <code>/scoring/healthz</code>, <code>/results/healthz</code>, <code>/notify/healthz</code>, <code>/portal/healthz</code></td><td>All return 200 when up</td></tr>
+  <tr><td>QR check (public)</td><td><a href="https://parikshahub-production.up.railway.app/verify/card/ce8c0d5b-eb7c-44f1-b2e8-b45b7281794d">/verify/card/{cardId}</a></td><td>Printed in admit-card QR codes</td></tr>
+  <tr><td>Source code</td><td><a href="https://github.com/Sriharip777/parikshahub">https://github.com/Sriharip777/parikshahub</a></td><td>Every push to <code>main</code> redeploys both</td></tr>
+</table>
+<div class="box">The console calls the backend through Vercel: <code>https://parikshahub-eight.vercel.app/api/&lt;path&gt;</code> is forwarded to <code>https://parikshahub-production.up.railway.app/&lt;path&gt;</code>, and <code>/verify/*</code> likewise (see <code>vercel.json</code>). Note: <code>parikshahub.vercel.app</code> (without <code>-eight</code>) belongs to someone else.</div>
+
+<h2>2. What the system is</h2>
+<p>ParikshaHub runs a state recruitment exam end to end: fees, centre allocation, admit cards, answer-sheet scanning, scoring, answer-key objections, result publication and notifications. It is built so that last year's failures cannot repeat under retries, crashes, duplicates and reordering: <b>money, seats, marks and results are never wrong</b>.</p>
+<h3>Architecture</h3>
+<table>
+  <tr><th style="width:20%">Service</th><th>Owns</th></tr>
+  <tr><td>application</td><td>applicants, fee orders, objections, payment-gateway callbacks (all money)</td></tr>
+  <tr><td>allocation</td><td>centres, deterministic allocation runs, seats, admit cards</td></tr>
+  <tr><td>scanning</td><td>hub uploads (resumable, deduplicated), attendance, review queue</td></tr>
+  <tr><td>scoring</td><td>versioned answer keys, marks, normalisation versions</td></tr>
+  <tr><td>results</td><td>numbered result revisions, merit list, department deliveries</td></tr>
+  <tr><td>notify</td><td>SMS / WhatsApp with rate budget and fallback</td></tr>
+  <tr><td>portal</td><td>candidate / public / helpdesk read side from a Redis read model only (stays up when the rest is down)</td></tr>
+</table>
+<p>Workers: allocation-worker, cards-worker, scan-reader, scoring-worker, notify-worker. Simulators with fault switches: payment gateway, SMS, WhatsApp, scanning hub, department endpoint.</p>
+<p>Core techniques: transactional outbox + inbox (exactly-once effects), invariants enforced by database constraints, deterministic allocation, versioned keys and normalisation, read models rebuildable from event history, priority queues with retry tiers (1 s / 5 s / 30 s) and dead-letter queues, an injectable clock, a trace id that follows every request.</p>
+<div class="flow">One candidate: applicant.registered → fee.paid → allocation run → seat.assigned → card job → admitcard.issued → hub upload → read job → attendance gate → sheet.ready → score → answerkey.published → scoring run → scores.finalised → revision → result.scheduled → portal + notify + departments</div>
+<p class="small">Infrastructure: Postgres (one database per service), RabbitMQ (topic exchange <code>ph.events</code> + work queues), Redis (read model, clock, rate budgets), object store (SeaweedFS S3 locally, a volume in the cloud). Node 22 + TypeScript, Express, Drizzle ORM; console in React + Vite.</p>
+
+<h2>3. Logins and roles</h2>
+<table>
+  <tr><th style="width:22%">Role</th><th style="width:30%">Login</th><th>What it can do</th></tr>
+  <tr><td><b>Board</b> (operator)</td><td>username <code>board</code><br>password <code>board-demo</code></td><td>every operator endpoint and the simulators; the console's top-right login</td></tr>
+  <tr><td>Helpdesk</td><td><code>helpdesk</code> / <code>helpdesk-demo</code></td><td><code>GET /portal/helpdesk/candidates/{id}</code></td></tr>
+  <tr><td>Department D01</td><td><code>dept01</code> / <code>dept-demo</code></td><td><code>GET /results/departments/D01/selections</code>, <code>/feed</code></td></tr>
+  <tr><td>Candidate</td><td>Application ID + date of birth</td><td>own admit card and result only</td></tr>
+  <tr><td>Admin (automation)</td><td>header <code>x-admin-token: &lt;ADMIN_TOKEN&gt;</code></td><td>everything, incl. <code>/internal/events</code>; not a login screen</td></tr>
+</table>
+<div class="box warn"><b>Security notes.</b> The demo passwords above are defaults from the code (<code>services/portal/main.ts</code>) and are public; anyone with the link can sign in as board. To change them, set the Railway variable <code>DEMO_USERS</code> (JSON: <code>{"board":{"password":"…","role":"board","sub":"board"},…}</code>). The <b>ADMIN_TOKEN</b> value is set by the owner in Railway → parikshahub → Variables (eye icon to view). It is deliberately not written in this document; never share it.</div>
+
+<h2>4. Using the demo console</h2>
+<p>Open <a href="https://parikshahub-eight.vercel.app">https://parikshahub-eight.vercel.app</a>. Two tabs: <b>Payment under gateway failure</b> and <b>Candidate portal</b>.</p>
+<h3>Payment under gateway failure (scenario 1, interactive)</h3>
+<ol>
+  <li>Top right: <b>Board login</b> <code>board</code> / <code>board-demo</code> → Sign in (needed: the demo sets simulator faults and reads operator data).</li>
+  <li><b>1 Gateway faults</b>: click <b>Scenario 1 preset</b> (create call delayed 4000 ms while our client gives up at 2000 ms; 2 success callbacks; status query lags 1500 ms; last callback held back an hour) → <b>Apply faults</b>.</li>
+  <li><b>2 Applicant</b>: <b>New applicant</b>.</li>
+  <li><b>3 Actions</b>: <b>Pay ₹500</b>, then <b>Pay ×5 at the same moment</b>, then <b>+1 hour, deliver late callback</b>.</li>
+  <li>The invariant panel turns green: the fee is charged exactly once in the gateway ledger, the applicant is PAID once, one confirmation SMS, the late callback is a no-op.</li>
+</ol>
+<p>Use <b>No faults</b> to compare with a clean gateway, or tick <b>Payment fails at gateway</b> to see a failed payment that stays unpaid and can be retried.</p>
+
+<h2>5. Candidate portal and QR check</h2>
+<p>Tab <b>Candidate portal</b> → enter Application ID and date of birth (YYYY-MM-DD) → Sign in. Example candidate from the live demo data:</p>
+<table>
+  <tr><th>Application ID</th><th>Date of birth</th><th>What you see</th></tr>
+  <tr><td><code>df0732ac-08cc-497f-8cdd-bf34126e3dbf</code></td><td><code>2002-03-16</code></td><td>Admit card READY (roll 10050001, Govt. Exam Centre 5 (D2), shift 1); result with revision 1 and the correction revision 2, rank 39, selected for department D39, per-question explanations of key changes</td></tr>
+  <tr><td><code>4c2a21ec-3069-480e-86cc-a5ae67297475</code></td><td><code>1995-05-15</code></td><td>Another seated candidate with card and result</td></tr>
+</table>
+<p>The admit card PDF is at <code>/portal/me/admit-card/pdf</code> (signed in). Its QR code points to <code>/verify/card/{cardId}</code>, which anyone can open: e.g. <a href="https://parikshahub-production.up.railway.app/verify/card/ce8c0d5b-eb7c-44f1-b2e8-b45b7281794d">/verify/card/ce8c0d5b-…</a> returns <code>{"valid":true,"status":"VALID","rollNo":"10050001",…}</code>. A replaced card (new photo, moved centre) returns INVALID with the reason.</p>
+<p class="small">A newly created applicant (e.g. from the payment demo) signs in too but shows "AWAITING_ALLOCATION", because the allocation run already happened in the demo exam.</p>
+
+<h2>6. Using the API</h2>
+<p>Base URL: <code>https://parikshahub-production.up.railway.app</code> (or the console's <code>/api</code> prefix). Full contract: <code>docs/openapi.yaml</code>.</p>
+<table>
+  <tr><th style="width:38%">Path prefix</th><th>Goes to</th><th style="width:28%">Auth</th></tr>
+  <tr><td><code>/portal/...</code></td><td>logins (<code>/portal/auth/login</code>), candidate <code>/me/*</code>, helpdesk</td><td>open / bearer token</td></tr>
+  <tr><td><code>/verify/card/{id}</code></td><td>public QR check</td><td>open</td></tr>
+  <tr><td><code>/app /allocation /scanning /scoring /results /notify</code></td><td>the services</td><td>operator endpoints: board token or <code>x-admin-token</code></td></tr>
+  <tr><td><code>/gw /sms /wa /hub /dept</code></td><td>simulators (gateway, SMS, WhatsApp, hub, department)</td><td>board token or admin token</td></tr>
+</table>
+<h3>PowerShell</h3>
+<pre>$api = "https://parikshahub-production.up.railway.app"
+$t = (Invoke-RestMethod -Method Post -ContentType 'application/json' `
+      -Body '{"username":"board","password":"board-demo"}' "$api/portal/auth/login").token
+$h = @{ Authorization = "Bearer $t" }
+Invoke-RestMethod -Headers $h "$api/results/admin/revisions"            # result revisions 1 and 2
+Invoke-RestMethod -Headers $h "$api/allocation/admin/admit-cards/summary"
+Invoke-RestMethod -Headers @{ 'x-admin-token' = '&lt;ADMIN_TOKEN&gt;' } "$api/app/applicants/df0732ac-08cc-497f-8cdd-bf34126e3dbf"</pre>
+<h3>curl</h3>
+<pre>curl -s -X POST -H 'content-type: application/json' \
+  -d '{"applicantId":"df0732ac-08cc-497f-8cdd-bf34126e3dbf","dateOfBirth":"2002-03-16"}' \
+  https://parikshahub-production.up.railway.app/portal/auth/login
+curl -s -H "authorization: Bearer &lt;token&gt;" https://parikshahub-production.up.railway.app/portal/me/result</pre>
+
+<h2>7. Demo data on the live system</h2>
+<p>On its first start the platform runs the scenario runner once (17 scenarios, seed 42, world size <code>DEMO_SIZE=300</code>) to create a complete exam. Live run of 5 Dec 2026: <span class="ok">"All checks passed"</span>, exit code 0, in about two minutes.</p>
+<ul>
+  <li>301 seats allocated, 301 admit cards ready, two deliberate worker kills during card generation and re-scoring (recovered).</li>
+  <li>Answer key revised (3 changed, 1 dropped question), all sheets re-scored, objections refunded once.</li>
+  <li>Result revision 1 published, then correction revision 2 ("shift 2 normalisation used incomplete statistics").</li>
+  <li>Notifications under a 100/s SMS budget with silent drops recovered over WhatsApp; department deliveries including one department down for a day.</li>
+</ul>
+<p class="small">Seeding happens once: Redis key <code>ph:demo-seeded:v2</code> marks it done. A run killed half-way is not marked and runs again on the next start; a lock (<code>ph:demo-seeding</code>) stops two containers from seeding at once during a redeploy.</p>
+
+<h2 class="pb">8. The 18 scenarios</h2>
+<p>Each scenario injects its faults, checks its own outcome, then checks every invariant that applies. All pass locally (18/18) and 17 in the cloud seeding run (12 needs the Docker CLI to stop services, so it runs locally).</p>
+<table>
+  <tr><th style="width:4%">#</th><th style="width:36%">Scenario</th><th>How it is proven</th></tr>
+  <tr><td>1</td><td>Payment: timeout, duplicate + late callback</td><td>gateway create delayed past our timeout, 2 callbacks, one after the clock moves 1 h; 5 concurrent retries; ledger shows ₹500 once</td></tr>
+  <tr><td>2</td><td>Allocation, re-run identical</td><td>capacity + accessibility; verify compares input/output hashes; 9 lakh in the unit test</td></tr>
+  <tr><td>3</td><td>Centre cancels three days before</td><td>only its candidates move; cards reissued; old QR invalid; one notice each</td></tr>
+  <tr><td>4</td><td>Card generation, worker killed halfway</td><td>chaos switch kills cards-worker after 40%; no gaps, no duplicates</td></tr>
+  <tr><td>5</td><td>Photo update jumps the bulk run</td><td>urgent priority; only that card changes</td></tr>
+  <tr><td>6</td><td>Downloads during generation</td><td>candidates poll while cards are made; 0 errors (8,855 lookups in the live run)</td></tr>
+  <tr><td>7</td><td>Upload breaks and resumes; batch uploaded twice</td><td>resume from <code>missing</code>; checksum rejects damage; duplicate stores nothing new</td></tr>
+  <tr><td>8</td><td>Unreadable sheets to people</td><td>~0.6% go to review; closing a shift waits for them</td></tr>
+  <tr><td>9</td><td>Objections paid and refunded once</td><td>double callbacks; refunds exactly once; global money check</td></tr>
+  <tr><td>10</td><td>Revised key: 3 changed, 1 dropped</td><td>all sheets re-scored; traceable marks; per-question explanations</td></tr>
+  <tr><td>11</td><td>Scoring worker crashes mid re-score</td><td>killed after 2 tasks; run completes; no double scoring</td></tr>
+  <tr><td>12</td><td>Live at the minute; lookups with scoring stopped</td><td>404 one second before, 200 at the minute; 2,000 lookups, 0 errors (local)</td></tr>
+  <tr><td>13</td><td>SMS 100/s, 2% silent drops</td><td>rate held ~96/s; WhatsApp fallback; everyone reached; 0 duplicates</td></tr>
+  <tr><td>14</td><td>Wrong normalisation after publication</td><td>correction run + revision 2; a department down for a day then delivered</td></tr>
+  <tr><td>15</td><td>Late, out-of-order attendance</td><td>absent candidate's sheet flagged, never scored</td></tr>
+  <tr><td>16</td><td>Corrupt image</td><td>review item + alert; rest of the batch processed</td></tr>
+  <tr><td>17</td><td>Event shape change</td><td>v1 and v3 messages next to v2; no dead letters</td></tr>
+  <tr><td>18</td><td>Merit list deleted and rebuilt</td><td>rebuilt hash equals published hash; read model rebuilt from events</td></tr>
+</table>
+
+<h2>9. How it was deployed (step by step)</h2>
+<p>Layout: <b>Railway</b> hosts four services in project "attractive-perception" (environment production): <b>Postgres</b>, <b>Redis</b>, <b>rabbitmq</b> and <b>parikshahub</b> (this repository). <b>Vercel</b> hosts the console (team "Srihari's projects", project <code>parikshahub</code>).</p>
+<p>Inside the parikshahub service, <code>deploy/platform.ts</code> supervises all 17 processes (7 APIs, 5 workers, 5 simulators) in one container, restarts any that exits, runs the demo seeding, and exposes them through one public port with the routes of section 6.</p>
+
+<h3>9.1 Code on GitHub</h3>
+<pre>git remote add origin https://github.com/Sriharip777/parikshahub.git
+git push -u origin main</pre>
+
+<h3>9.2 Railway: Postgres and Redis</h3>
+<p>railway.com → New Project → <b>Database → PostgreSQL</b>, then <b>+ New → Database → Redis</b>. Defaults are fine; each service creates its own database (<code>application</code>, <code>allocation</code>, …) on start.</p>
+
+<h3>9.3 Railway: RabbitMQ</h3>
+<p><b>+ New → Docker Image</b> → <code>rabbitmq:3.13-management-alpine</code>, name the service <b>rabbitmq</b>, attach a volume at <code>/var/lib/rabbitmq</code>. Variables:</p>
+<pre>RABBITMQ_DEFAULT_USER=ph
+RABBITMQ_DEFAULT_PASS=${{secret(24, "abcdefghijklmnopqrstuvwxyz0123456789")}}
+RABBITMQ_NODENAME=ph5@localhost
+RAILWAY_RUN_UID=0</pre>
+<p>Railway turns <code>secret(...)</code> into a stored random password on save; nobody types or copies it.</p>
+
+<h3>9.4 Railway: parikshahub (this repository)</h3>
+<p><b>+ New → GitHub Repo</b> → <code>Sriharip777/parikshahub</code> (install the Railway GitHub App on the account first). Railway builds the <code>Dockerfile</code>: <code>npm ci</code>, then <code>node deploy/build.mjs</code> compiles every process to plain JavaScript (<code>dist/</code>). Settings → Deploy → Custom Start Command: <code>node dist/deploy/platform.js</code>; health check <code>/healthz</code> (from <code>railway.json</code>). Settings → Networking → Generate Domain. Variables:</p>
+<pre>DATABASE_BASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+RABBIT_URL=amqp://ph:${{rabbitmq.RABBITMQ_DEFAULT_PASS}}@${{rabbitmq.RAILWAY_PRIVATE_DOMAIN}}:5672
+RABBIT_API_URL=http://ph:${{rabbitmq.RABBITMQ_DEFAULT_PASS}}@${{rabbitmq.RAILWAY_PRIVATE_DOMAIN}}:15672
+PUBLIC_BASE_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
+ADMIN_TOKEN=&lt;long random string, typed by the owner&gt;
+AUTH_SECRET=&lt;another long random string, typed by the owner&gt;
+DEMO_SIZE=300
+CHILD_NODE_OPTIONS=--max-old-space-size=96</pre>
+<p>Optional: <code>GATEWAY_SECRET</code>, <code>VENDOR_SECRET</code>, <code>HUB_TOKEN</code> (defaults exist), <code>DEMO_USERS</code> (change demo passwords), <code>DEMO_SEED=0</code> (skip seeding). After saving, click <b>Deploy</b> on the staged-changes bar (Details → Deploy Changes).</p>
+<p>Check: <code>/healthz</code> answers; logs show <code>user 'ph' authenticated</code> on rabbitmq, then <code>seeding demo data</code> … <code>All checks passed</code> … <code>demo seeding finished</code> with <code>code: 0</code>.</p>
+
+<h3>9.5 Vercel: the console</h3>
+<ol>
+  <li><code>vercel.json</code> already forwards <code>/api/*</code> and <code>/verify/*</code> to <code>parikshahub-production.up.railway.app</code>, builds with <code>npx vite build --config web/vite.config.ts</code> and serves <code>web/dist</code>.</li>
+  <li>vercel.com → log in → <b>Add New → Project</b>. If the repository is not listed, use <b>Adjust GitHub App Permissions</b> and give the Vercel app access to <code>Sriharip777/parikshahub</code> (GitHub asks to confirm access first). Do not paste the URL into "Import Git Repository": that clones it into a new repository.</li>
+  <li>Import <code>parikshahub</code> → <b>Create Project</b> → <b>Deploy</b> (Vercel may ask for an email verification code first). Production domain: <code>parikshahub-eight.vercel.app</code>.</li>
+</ol>
+
+<h2>10. Problems met during deployment, and fixes</h2>
+<table>
+  <tr><th style="width:30%">Problem</th><th style="width:30%">Cause</th><th>Fix</th></tr>
+  <tr><td>Railway ran <code>tsx --version</code> instead of the app</td><td>image default command</td><td>Dockerfile <code>CMD</code> and the Custom Start Command set to the platform</td></tr>
+  <tr><td>Railway "Could not load branches"</td><td>Railway GitHub App not installed</td><td>install it on the GitHub account</td></tr>
+  <tr><td>Every service: <code>PLAIN login refused: user 'ph' - invalid credentials</code></td><td>the variable was named <code>" RABBITMQ_DEFAULT_PASS"</code> (leading space), so RabbitMQ started without a password</td><td>new correctly named variable with a Railway-generated password; the app reads it by reference; new <code>RABBITMQ_NODENAME</code> so the broker recreated the user</td></tr>
+  <tr><td>Demo seeding killed after 17 s (<code>code: null</code>)</td><td>17 processes under <code>tsx</code> used ~850 MB of the trial's 1 GB; the scenario run went over</td><td>esbuild compiles everything at image build; each process ~55 MB lighter; seeding retried if it was killed</td></tr>
+  <tr><td>Vercel did not list the repository</td><td>Vercel GitHub App had access to one repository only</td><td>granted access to <code>parikshahub</code></td></tr>
+</table>
+
+<h2>11. Operating the live deployment</h2>
+<ul>
+  <li><b>Redeploy</b>: push to <code>main</code> (both Railway and Vercel redeploy). Changing Railway variables stages a change: click Deploy. "Redeploy" on an old deployment reuses that deployment's variable snapshot.</li>
+  <li><b>Logs</b>: Railway → project → Logs (filter e.g. <code>seeding</code>, <code>FAIL</code>, <code>restarting</code>, <code>authenticated</code>). Every log line is JSON with <code>svc</code> and <code>traceId</code>.</li>
+  <li><b>Kill a worker</b> (cloud has one container): <code>POST /&lt;service&gt;/admin/chaos/crash {"worker":"cards-worker","afterJobs":500}</code>; the supervisor restarts it.</li>
+  <li><b>Run a scenario again</b>: Railway → parikshahub → Console: <code>node dist/scenarios/runner.js 13 --size 300</code>.</li>
+  <li><b>Re-seed from scratch</b>: delete Redis keys <code>ph:demo-seeded:v2</code> and <code>ph:world</code>, then redeploy (a used exam keeps its one-time events otherwise).</li>
+  <li><b>Cost and limits</b>: Railway trial (30 days / $5 credit; 1 GB memory per service). Hobby plan about $5 base + usage. Vercel Hobby is free. Delete the Railway project after the review to stop charges.</li>
+  <li><b>Cloud differences</b>: all processes in one container; objects on a volume (<code>OBJECT_STORE_DIR</code>) instead of S3; per-container scaling and <code>docker compose kill</code> are shown locally.</li>
+</ul>
+
+<h2>12. Running everything locally</h2>
+<p>Only Docker is needed (Docker Desktop on Windows).</p>
+<pre>git clone https://github.com/Sriharip777/parikshahub.git
+cd parikshahub
+docker compose up -d --build          # 22 containers: services, workers, stores, broker, simulators, console
+npm install                           # once, for the runner and tests on the host
+npm run scenario -- all --seed 42 --size 3000   # the whole exam, all 18 scenarios
+npm run reset                         # start over with a fresh exam</pre>
+<table>
+  <tr><th>Component</th><th>Local address</th></tr>
+  <tr><td>Demo console</td><td><a href="http://localhost:5173">http://localhost:5173</a></td></tr>
+  <tr><td>portal / application / notify / allocation / scanning / scoring / results</td><td>3010 / 3001 / 3002 / 3003 / 3004 / 3005 / 3006</td></tr>
+  <tr><td>Simulators: gateway / sms / hub / whatsapp / dept</td><td>4001 / 4002 / 4003 / 4004 / 4006</td></tr>
+  <tr><td>RabbitMQ UI</td><td><a href="http://localhost:15672">http://localhost:15672</a> (ph / ph)</td></tr>
+  <tr><td>Postgres / Redis / object store (S3)</td><td>55432 / 6379 / 8333</td></tr>
+</table>
+<pre>npm run test:unit                     # unit + property-based tests
+npm run test:scenarios                # 18 scenarios as tests (fresh stack)
+npm run load -- --connections 25,50,100,200,400 --seconds 15   # result-lookup load test
+docker compose up -d --scale cards-worker=4 --scale scoring-worker=3
+docker compose kill scoring-worker    # messages wait in RabbitMQ; restart and it carries on
+docker compose logs | grep &lt;traceId&gt;  # follow one request through every service</pre>
+<p class="small">Local admin token: <code>dev-admin-token</code> (development value in <code>docker-compose.yml</code>).</p>
+
+<h2>13. Troubleshooting</h2>
+<table>
+  <tr><th style="width:38%">Symptom</th><th>What to do</th></tr>
+  <tr><td>Console "Login failed"</td><td>backend still starting (check <code>/healthz</code>), or the host in <code>vercel.json</code> is wrong</td></tr>
+  <tr><td>Service healthz 503 / processes restarting</td><td>Railway logs: <code>invalid credentials</code> → section 10; <code>ECONNREFUSED</code> → rabbitmq service name/URL; <code>database not ready</code> → <code>DATABASE_BASE_URL</code></td></tr>
+  <tr><td>Processes restart with <code>code: null</code></td><td>out of memory: lower <code>DEMO_SIZE</code> or raise the plan's memory</td></tr>
+  <tr><td>Candidate shows AWAITING_ALLOCATION</td><td>applicant created after the allocation run; use a seeded candidate (section 5)</td></tr>
+  <tr><td>Demo data missing</td><td>logs should show <code>demo seeding finished</code>; re-seed as in section 11</td></tr>
+  <tr><td>Vercel URL shows a Vercel login page</td><td>that is a protected preview URL; use the production domain <code>parikshahub-eight.vercel.app</code></td></tr>
+</table>
+
+<h2>14. Other documents</h2>
+<table>
+  <tr><th style="width:32%">File</th><th>Contents</th></tr>
+  <tr><td><code>README.md</code></td><td>quick start, ports, runner, tests, logins</td></tr>
+  <tr><td><code>docs/solution.md</code></td><td>problem analysis, conflicts and decisions, architecture, ADRs, scenario status, known limitations, AI use</td></tr>
+  <tr><td><code>docs/events.md</code></td><td>event catalogue and versioning</td></tr>
+  <tr><td><code>docs/openapi.yaml</code></td><td>API contract</td></tr>
+  <tr><td><code>docs/operations.md</code></td><td>production sizing, result day, monitoring, cost</td></tr>
+  <tr><td><code>docs/deploy.md</code></td><td>deployment reference (same steps as section 9)</td></tr>
+  <tr><td><code>docs/video-script.md</code></td><td>3-minute walkthrough plan</td></tr>
+</table>
+
+</body>
+</html>

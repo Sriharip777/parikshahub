@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import { verifyToken } from '../packages/core/auth';
 import { redisClient } from '../packages/core/redis';
@@ -88,8 +89,15 @@ const procs: Proc[] = [
 const children = new Map<string, ChildProcess>();
 let stopping = false;
 
+// Prefer the precompiled JavaScript from deploy/build.mjs (much less memory
+// per process); fall back to running the TypeScript through tsx.
+function command(script: string): string[] {
+  const compiled = `dist/${script.replace(/\.ts$/, '.js')}`;
+  return existsSync(compiled) ? [compiled] : ['--import', 'tsx', script];
+}
+
 function start(p: Proc, attempt = 0) {
-  const child = spawn(process.execPath, ['--import', 'tsx', p.script], {
+  const child = spawn(process.execPath, command(p.script), {
     env: { ...process.env, ...shared, ...p.env, SERVICE_NAME: p.name },
     stdio: 'inherit',
   });
@@ -188,18 +196,39 @@ async function seedDemoOnce() {
     if (ok.every(Boolean)) break;
     await new Promise((r) => setTimeout(r, 3000));
   }
-  const claimed = await redis.set('ph:demo-seeded', new Date().toISOString(), 'NX');
-  await redis.quit();
-  if (!claimed) return console.log(JSON.stringify({ svc: 'platform', msg: 'demo data already present' }));
+  // Seeded once a run has completed. A run that was killed part-way (deploy,
+  // out of memory) is not marked, so the next start runs it again; the lock
+  // keeps an old and a new container (during a redeploy) from both seeding.
+  const DONE = 'ph:demo-seeded:v2';
+  const LOCK = 'ph:demo-seeding';
+  if (await redis.get(DONE)) {
+    await redis.quit();
+    return console.log(JSON.stringify({ svc: 'platform', msg: 'demo data already present' }));
+  }
+  // wait while another instance holds the lock (it expires if that one died)
+  while (!(await redis.set(LOCK, new Date().toISOString(), 'EX', 900, 'NX'))) {
+    console.log(JSON.stringify({ svc: 'platform', msg: 'another instance is seeding demo data; waiting' }));
+    await new Promise((r) => setTimeout(r, 60_000));
+    if (await redis.get(DONE)) {
+      await redis.quit();
+      return console.log(JSON.stringify({ svc: 'platform', msg: 'demo data already present' }));
+    }
+  }
   const size = env('DEMO_SIZE', '1000');
   console.log(JSON.stringify({ svc: 'platform', msg: 'seeding demo data by running the scenarios', size }));
   // every scenario except 12 (it stops containers): the full exam, faults included
   const ids = ['1', '2', '4', '5', '6', '3', '7', '15', '16', '8', '9', '10', '11', '13', '14', '17', '18'];
-  const runner = spawn(process.execPath, ['--import', 'tsx', 'scenarios/runner.ts', ...ids, '--seed', env('DEMO_SEED_VALUE', '42'), '--size', size], {
+  const runner = spawn(process.execPath, [...command('scenarios/runner.ts'), ...ids, '--seed', env('DEMO_SEED_VALUE', '42'), '--size', size], {
     env: { ...process.env, ...shared, ADMIN_TOKEN: adminToken, RABBIT_API_URL: env('RABBIT_API_URL', 'http://127.0.0.1:1') },
     stdio: 'inherit',
   });
-  runner.on('exit', (code) => console.log(JSON.stringify({ svc: 'platform', msg: 'demo seeding finished', code })));
+  const keepLock = setInterval(() => void redis.expire(LOCK, 900).catch(() => undefined), 60_000);
+  runner.on('exit', (code, signal) => {
+    clearInterval(keepLock);
+    console.log(JSON.stringify({ svc: 'platform', msg: 'demo seeding finished', code, signal }));
+    const done = code !== null ? redis.set(DONE, new Date().toISOString()) : Promise.resolve();
+    void done.then(() => redis.del(LOCK)).catch(() => undefined).finally(() => redis.quit().catch(() => undefined));
+  });
 }
 
 for (const p of procs) start(p);

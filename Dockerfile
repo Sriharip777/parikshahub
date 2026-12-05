@@ -6,6 +6,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-# Default: the single-container cloud platform (deploy/platform.ts).
+# Compile every process to plain JS (deploy/build.mjs): far less memory per
+# process than tsx when the cloud platform runs all of them in one container.
+RUN node deploy/build.mjs
+# Default: the single-container cloud platform (deploy/platform.ts, compiled).
 # docker-compose overrides the command for every local service.
-CMD ["node", "--import", "tsx", "deploy/platform.ts"]
+CMD ["node", "dist/deploy/platform.js"]

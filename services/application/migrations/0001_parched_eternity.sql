@@ -1,0 +1,1 @@
+ALTER TABLE "fee_orders" ADD COLUMN "trace_id" text;

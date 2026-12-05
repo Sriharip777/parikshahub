@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796402052153,
+      "tag": "0000_flowery_baron_zemo",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796402558877,
+      "tag": "0001_parched_eternity",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796403538983,
+      "tag": "0002_chunky_masked_marvel",
+      "breakpoints": true
+    }
+  ]
+}

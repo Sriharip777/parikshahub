@@ -1,0 +1,223 @@
+name: parikshahub
+
+# One image for every Node component; each service below is its own process
+# and container, so any of them can be scaled, stopped or killed alone.
+x-app: &app
+  build: .
+  image: parikshahub-app:dev
+  restart: unless-stopped
+  environment: &app-env
+    RABBIT_URL: amqp://ph:ph@rabbitmq:5672
+    REDIS_URL: redis://redis:6379
+    ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
+    AUTH_SECRET: ${AUTH_SECRET:-dev-auth-secret-change-me}
+    GATEWAY_URL: http://gateway-sim:4001
+    GATEWAY_SECRET: dev-gateway-secret
+    SMS_URL: http://sms-sim:4002
+    WHATSAPP_URL: http://whatsapp-sim:4004
+    VENDOR_SECRET: dev-vendor-secret
+    HUB_TOKEN: dev-hub-token
+    S3_ENDPOINT: http://objectstore:8333
+    S3_BUCKET: parikshahub
+    APPLICATION_URL: http://application:3001
+    NOTIFY_URL: http://notify-api:3002
+    ALLOCATION_URL: http://allocation:3003
+    SCANNING_URL: http://scanning:3004
+    SCORING_URL: http://scoring:3005
+    RESULTS_URL: http://results:3006
+    PORTAL_URL: http://portal:3010
+    VERIFY_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3010}
+    DEPT_WEBHOOK_BASE: http://dept-sim:4006/hooks
+    LOG_LEVEL: info
+
+x-deps: &deps
+  postgres: { condition: service_healthy }
+  rabbitmq: { condition: service_healthy }
+  redis: { condition: service_healthy }
+
+services:
+  # ---------------- infrastructure ----------------
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: ph, POSTGRES_PASSWORD: ph, POSTGRES_DB: ph }
+    command: ["postgres", "-c", "max_connections=300"]
+    ports: ["55432:5432"]
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ph"], interval: 3s, retries: 20 }
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment: { RABBITMQ_DEFAULT_USER: ph, RABBITMQ_DEFAULT_PASS: ph }
+    ports: ["5672:5672", "15672:15672"]
+    # ping passes before the AMQP listener is up; check the port instead
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"], interval: 5s, retries: 30 }
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, retries: 20 }
+
+  # S3-compatible object store (MinIO's public images are no longer pullable).
+  objectstore:
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-s3", "-s3.port=8333", "-dir=/data"]
+    ports: ["8333:8333"]
+    volumes: [objdata:/data]
+
+  # ---------------- services (APIs) ----------------
+  application:
+    <<: *app
+    command: ["npx", "tsx", "services/application/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: application, PORT: "3001", DATABASE_URL: "postgres://ph:ph@postgres:5432/application", PUBLIC_URL: "http://application:3001" }
+    ports: ["3001:3001"]
+    depends_on: *deps
+
+  allocation:
+    <<: *app
+    command: ["npx", "tsx", "services/allocation/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: allocation, PORT: "3003", DATABASE_URL: "postgres://ph:ph@postgres:5432/allocation" }
+    ports: ["3003:3003"]
+    depends_on: *deps
+
+  scanning:
+    <<: *app
+    command: ["npx", "tsx", "services/scanning/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: scanning, PORT: "3004", DATABASE_URL: "postgres://ph:ph@postgres:5432/scanning" }
+    ports: ["3004:3004"]
+    depends_on: *deps
+
+  scoring:
+    <<: *app
+    command: ["npx", "tsx", "services/scoring/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: scoring, PORT: "3005", DATABASE_URL: "postgres://ph:ph@postgres:5432/scoring" }
+    ports: ["3005:3005"]
+    depends_on: *deps
+
+  results:
+    <<: *app
+    command: ["npx", "tsx", "services/results/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: results, PORT: "3006", DATABASE_URL: "postgres://ph:ph@postgres:5432/results" }
+    ports: ["3006:3006"]
+    depends_on: *deps
+
+  notify-api:
+    <<: *app
+    command: ["npx", "tsx", "services/notify/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: notify-api, PORT: "3002", DATABASE_URL: "postgres://ph:ph@postgres:5432/notify" }
+    ports: ["3002:3002"]
+    depends_on: *deps
+
+  # Read side for candidates and the public: Redis only, no database.
+  portal:
+    <<: *app
+    command: ["npx", "tsx", "services/portal/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: portal, PORT: "3010", PORTAL_PROCESSES: "${PORTAL_PROCESSES:-4}" }
+    ports: ["3010:3010"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  # ---------------- workers (scale with --scale <name>=N) ----------------
+  allocation-worker:
+    <<: *app
+    command: ["npx", "tsx", "services/allocation/worker.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: allocation-worker, DATABASE_URL: "postgres://ph:ph@postgres:5432/allocation", SEAT_EVENT_VERSION: "${SEAT_EVENT_VERSION:-2}" }
+    depends_on: { <<: *deps, allocation: { condition: service_started } }
+
+  cards-worker:
+    <<: *app
+    command: ["npx", "tsx", "services/allocation/cards-worker.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: cards-worker, DATABASE_URL: "postgres://ph:ph@postgres:5432/allocation" }
+    depends_on: { <<: *deps, allocation: { condition: service_started } }
+
+  scan-reader:
+    <<: *app
+    command: ["npx", "tsx", "services/scanning/worker.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: scan-reader, DATABASE_URL: "postgres://ph:ph@postgres:5432/scanning" }
+    depends_on: { <<: *deps, scanning: { condition: service_started } }
+
+  scoring-worker:
+    <<: *app
+    command: ["npx", "tsx", "services/scoring/worker.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: scoring-worker, DATABASE_URL: "postgres://ph:ph@postgres:5432/scoring" }
+    depends_on: { <<: *deps, scoring: { condition: service_started } }
+
+  notify-worker:
+    <<: *app
+    command: ["npx", "tsx", "services/notify/worker.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: notify-worker, DATABASE_URL: "postgres://ph:ph@postgres:5432/notify" }
+    depends_on: { <<: *deps, notify-api: { condition: service_started } }
+
+  # ---------------- simulators ----------------
+  gateway-sim:
+    <<: *app
+    command: ["npx", "tsx", "simulators/gateway/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: gateway-sim, PORT: "4001" }
+    ports: ["4001:4001"]
+
+  sms-sim:
+    <<: *app
+    command: ["npx", "tsx", "simulators/sms/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: sms-sim, PORT: "4002", CHANNEL: sms, RECEIPT_URL: "http://notify-api:3002/webhooks/sms-receipt" }
+    ports: ["4002:4002"]
+
+  whatsapp-sim:
+    <<: *app
+    command: ["npx", "tsx", "simulators/sms/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: whatsapp-sim, PORT: "4004", CHANNEL: whatsapp, RECEIPT_URL: "http://notify-api:3002/webhooks/whatsapp-receipt" }
+    ports: ["4004:4004"]
+
+  hub-sim:
+    <<: *app
+    command: ["npx", "tsx", "simulators/hub/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: hub-sim, PORT: "4003" }
+    ports: ["4003:4003"]
+
+  dept-sim:
+    <<: *app
+    command: ["npx", "tsx", "simulators/department/main.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: dept-sim, PORT: "4006" }
+    ports: ["4006:4006"]
+
+  # ---------------- console (React + Vite) ----------------
+  web:
+    <<: *app
+    command: ["npx", "vite", "--config", "web/vite.config.ts"]
+    environment: { <<: *app-env, SERVICE_NAME: web }
+    ports: ["5173:5173"]
+    volumes: ["./web:/app/web"]
+
+  # ---------------- cloud mode, for testing the Railway image locally ----------------
+  # docker compose --profile cloud up platform   (stop the app containers first); http://localhost:8088
+  platform:
+    <<: *app
+    profiles: ["cloud"]
+    command: ["node", "--import", "tsx", "deploy/platform.ts"]
+    environment:
+      RABBIT_URL: amqp://ph:ph@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      DATABASE_BASE_URL: postgres://ph:ph@postgres:5432/ph
+      ADMIN_TOKEN: dev-admin-token
+      AUTH_SECRET: dev-auth-secret-change-me
+      PUBLIC_BASE_URL: http://localhost:8088
+      RABBIT_API_URL: http://rabbitmq:15672
+      DEMO_SEED: "${DEMO_SEED:-0}"
+      PORT: "8080"
+    ports: ["8088:8080"]
+    volumes: [platformdata:/data]
+    depends_on: *deps
+
+  # ---------------- tools (run on demand) ----------------
+  runner:
+    <<: *app
+    restart: "no"
+    profiles: ["tools"]
+    command: ["npx", "tsx", "scenarios/runner.ts", "all"]
+    environment: { <<: *app-env, SERVICE_NAME: runner, HUB_URL: "http://hub-sim:4003", DEPT_SIM_URL: "http://dept-sim:4006" }
+
+volumes:
+  pgdata:
+  objdata:
+  platformdata:

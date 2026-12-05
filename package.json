@@ -1,0 +1,50 @@
+{
+  "name": "parikshahub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ParikshaHub: exam lifecycle platform (application to final selection)",
+  "scripts": {
+    "up": "docker compose up -d --build",
+    "down": "docker compose down",
+    "reset": "docker compose down -v --remove-orphans && docker compose up -d --build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:scenarios": "vitest run tests/scenarios",
+    "scenario": "tsx scenarios/runner.ts",
+    "load": "tsx load/results-lookup.ts",
+    "db:generate": "drizzle-kit generate --config services/application/drizzle.config.ts && drizzle-kit generate --config services/notify/drizzle.config.ts && drizzle-kit generate --config services/allocation/drizzle.config.ts && drizzle-kit generate --config services/scanning/drizzle.config.ts && drizzle-kit generate --config services/scoring/drizzle.config.ts && drizzle-kit generate --config services/results/drizzle.config.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "amqplib": "^0.10.4",
+    "drizzle-orm": "^0.44.0",
+    "express": "^4.21.2",
+    "ioredis": "^5.4.2",
+    "pg": "^8.13.1",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.19.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^0.10.6",
+    "@types/autocannon": "^7.12.7",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autocannon": "^8.0.0",
+    "drizzle-kit": "^0.31.0",
+    "fast-check": "^3.23.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.0.0"
+  }
+}

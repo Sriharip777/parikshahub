@@ -5,7 +5,7 @@
   "buildCommand": "npx vite build --config web/vite.config.ts",
   "outputDirectory": "web/dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://BACKEND_HOST/:path*" },
-    { "source": "/verify/:path*", "destination": "https://BACKEND_HOST/verify/:path*" }
+    { "source": "/api/:path*", "destination": "https://parikshahub-production.up.railway.app/:path*" },
+    { "source": "/verify/:path*", "destination": "https://parikshahub-production.up.railway.app/verify/:path*" }
   ]
 }

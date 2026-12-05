@@ -6,4 +6,6 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-CMD ["npx", "tsx", "--version"]
+# Default: the single-container cloud platform (deploy/platform.ts).
+# docker-compose overrides the command for every local service.
+CMD ["node", "--import", "tsx", "deploy/platform.ts"]
